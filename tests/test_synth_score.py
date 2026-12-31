@@ -93,6 +93,30 @@ def test_fetch_synth_prompts_pages_and_filters(monkeypatch):
     assert calls[1]["from"] == "2026-10-01T13:10:01Z"  # next page starts after the latest row seen
 
 
+def _not_found():
+    response = MagicMock(status_code=404)
+    response.raise_for_status.side_effect = synth_score.requests.HTTPError("404 Client Error: Not Found")
+    return response
+
+
+def test_fetch_synth_prompts_404_on_first_page_raises(monkeypatch):
+    monkeypatch.setattr(synth_score.requests, "get", lambda url, params, timeout: _not_found())
+
+    with pytest.raises(synth_score.requests.HTTPError):
+        fetch_synth_prompts("BTC", 3600, START, START + timedelta(minutes=30))
+
+
+def test_fetch_synth_prompts_404_after_first_page_ends_paging(monkeypatch):
+    first = MagicMock(status_code=200)
+    first.json.return_value = _api_rows("2026-10-01T13:00:00Z", {1: 10.0})
+    responses = iter([first, _not_found()])
+    monkeypatch.setattr(synth_score.requests, "get", lambda url, params, timeout: next(responses))
+
+    prompts = fetch_synth_prompts("BTC", 3600, START, START + timedelta(minutes=30))
+
+    assert [p[0] for p in prompts] == [START]
+
+
 class _ConstantTracker(TrackerBase):
     """Predicts N(0, 0.1 x sqrt(step in minutes)) price changes and records what it saw."""
 

@@ -261,8 +261,9 @@ def fetch_synth_prompts(asset: str, horizon: int, start: datetime, end: datetime
             "time_increment": TIME_INCREMENT[horizon],
             "time_length": horizon,
         }, timeout=timeout)
-        if response.status_code == 404:
-            break
+        if response.status_code == 404 and cursor > first_scored:
+            break  # past the last page
+        # a 404 on the first page is the API itself missing (it answers 404 to every URL when down)
         response.raise_for_status()
         rows = response.json()
         if not rows:
