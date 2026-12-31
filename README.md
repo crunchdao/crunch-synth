@@ -260,6 +260,18 @@ predictions = tracker_evaluator.predict("SOL", horizon=3600*24,
 print(f"My overall normalized CRPS score: {tracker_evaluator.overall_score("SOL"):.4f}")
 ```
 
+### Forecast origin
+
+Live scoring starts a forecast at the time the coordinator sends the request: each increment starts and ends on the 1-minute price closest to `request time + k * step`. By default, `TrackerEvaluator` starts it at the timestamp of the latest price, which is the same thing when you replay a price history bar by bar.
+
+When you run your tracker live, the latest price is usually about a minute old when a request comes in. Pass the request time to be scored like live scoring:
+
+```python
+import time
+
+tracker_evaluator.predict("SOL", horizon=3600, steps=[60, 300, 900, 1800, 3600], ts=time.time())
+```
+
 
 ### Volatility CRPS (1h horizon)
 

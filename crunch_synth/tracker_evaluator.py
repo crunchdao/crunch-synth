@@ -61,33 +61,61 @@ class TrackerEvaluator:
         """
         self.tracker.tick(data)
 
-    def predict(self, asset: Asset, horizon: int, steps: list[int]):
+    def predict(self, asset: Asset, horizon: int, steps: list[int], ts: int | float | datetime | None = None):
         """
         Request multi-resolution predictions, place them
         in quarantine and evaluate them when realized.
+
+        Parameters
+        ----------
+        ts : int, float, datetime or None
+            Time of the prediction request, the origin of the forecast (see
+            `enqueue_predictions`). Defaults to the timestamp of the latest price.
 
         Returns: list or None
             List of quarantined predictions that were scored (or None if none ready yet).
         """
         # Step 1: Generate new predictions and store them in quarantine
         # (they will be evaluated later once enough future data is available)
-        self.enqueue_predictions(asset, horizon, steps)
-        
+        self.enqueue_predictions(asset, horizon, steps, ts=ts)
+
         # Step 2: Check if any previously queued predictions have now
         # reached their resolvable time and can be scored
         quarantines_predictions = self.evaluate_quarantine(asset)
 
         return quarantines_predictions
-    
-    def enqueue_predictions(self, asset: Asset, horizon: int, steps: list[int]):
-        """ Generate predictions and place them in quarantine for future evaluation. """
+
+    def enqueue_predictions(self, asset: Asset, horizon: int, steps: list[int], ts: int | float | datetime | None = None):
+        """
+        Generate predictions and place them in quarantine for future evaluation.
+
+        Parameters
+        ----------
+        ts : int, float, datetime or None
+            Time of the prediction request (unix seconds, or a datetime), the
+            origin of the forecast. Live scoring uses the time the coordinator
+            sends the request: each forecast increment starts and ends on the
+            1-minute price closest to `ts + k * step`.
+
+            Defaults to the timestamp of the latest price, which is right when
+            replaying a price history bar by bar. In live use, the latest price
+            is usually about a minute old when a request comes in: pass the
+            request time (e.g. `time.time()`) to be scored as live scoring does.
+        """
         predictions = self.tracker.predict_all(asset, horizon, steps)
 
         # Validate predictions
         self._validate_predictions(predictions, horizon, steps)
 
-        ts, _ = self.tracker.prices.get_last_price(asset)
-        self.quarantine_group.add(asset, ts, predictions, horizon, steps)
+        if ts is None:
+            ts, _ = self.tracker.prices.get_last_price(asset)
+        elif isinstance(ts, datetime):
+            if ts.tzinfo is None:
+                raise ValueError("ts must be timezone-aware (e.g. datetime.now(timezone.utc))")
+            ts = ts.timestamp()
+
+        # Whole seconds, truncated like live scoring does
+        self.quarantine_group.add(asset, int(ts), predictions, horizon, steps)
     
     def evaluate_quarantine(self, asset: Asset, ts: int = None):
         """
